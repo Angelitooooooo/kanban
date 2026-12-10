@@ -93,6 +93,12 @@
             </v-list-item-icon>
             <v-list-item-title class="nav-title">User Management</v-list-item-title>
           </v-list-item>
+          <v-list-item v-if="isAdmin" @click="goToPrintHistory" link class="nav-item" :class="{ 'nav-item-active': isPrintHistoryRoute }" ripple>
+            <v-list-item-icon class="nav-item-icon">
+              <v-icon>mdi-cloud-print</v-icon>
+            </v-list-item-icon>
+            <v-list-item-title class="nav-title">Print History</v-list-item-title>
+          </v-list-item>
 
         </v-list>
       </div>
@@ -284,6 +290,12 @@ export default {
   },
 
   methods: {
+    goToPrintHistory() {
+      if (this.$route.path !== '/print-history') {
+        this.$router.push('/print-history');
+      }
+      this.drawer = false;
+    },
     goToStationOne() {
       if (this.$route.path !== '/station-one') {
         this.$router.push('/station-one');

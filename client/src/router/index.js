@@ -81,6 +81,11 @@ const routes = [
     name: 'history',
     component: () => import(/* webpackChunkName: "station-two" */ '../views/HistoryView.vue')
     },
+    {
+    path: '/print-history',
+    name: 'print-history',
+    component: () => import(/* webpackChunkName: "station-two" */ '../views/AdminPrintRecordView.vue')
+    },
 ]
 
 const router = new VueRouter({

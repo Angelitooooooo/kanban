@@ -280,6 +280,7 @@ export default {
 				{ text: 'Value', value: 'value', sortable: true },
 				{ text: 'Scanned At', value: 'scannedAt', width: 180, sortable: true },
 				{ text: 'Print Copies', value: 'printCopies', width: 120, sortable: true },
+				{ text: 'Print Date', value: 'printDate', width: 120, sortable: true },
 				{ text: 'Action', value: 'action', width: 130, sortable: false }
 			],
 			kanbanData: ['FSC LH', 'FSC RH', 'FSB LH', 'FSB RH', 'RSB RH', 'RSB LH', 'RR Cushion']

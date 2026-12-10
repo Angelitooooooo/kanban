@@ -129,19 +129,20 @@
                           >
                             <div class="slot-inner-pro qr-elevate-pro">
                               <div class="qr-col-pro">
-                                <!-- <center>
-                                  <img v-if="column.items[rowIndex] && column.items[rowIndex].qrCode" :src="column.items[rowIndex].qrCode" alt="QR Code" class="qr-code-pro" />
-                                </center> -->
                                 <center>
-                                  <img v-if="column.items[rowIndex] && column.items[rowIndex].qrData" :src="qrCodeCache" alt="QR Code" class="qr-code-pro" />
+                                  <img
+                                    v-if="column.items[rowIndex] && column.items[rowIndex].qrData"
+                                    :src="column.items[rowIndex].qrCode || qrCodeCache"
+                                    alt="QR Code"
+                                    class="qr-code-pro"
+                                  />
                                 </center>
                               </div>
-                               <div style="text-align: center; width: 100%;">
+                              <div style="text-align: center; width: 100%;">
                                 <p v-if="column.items[rowIndex] && column.items[rowIndex].qrData" style="width: 100%; max-width: 100px; height: auto; object-fit: contain;">
-                                <!-- {{ column.items[rowIndex].qrData.startsWith('RSC') ? column.items[rowIndex].qrData.slice(4) : column.items[rowIndex].qrData.slice(7) }} -->
-                                {{  column.items[rowIndex].qrData.slice(12,23) }}
+                                  {{ column.items[rowIndex].qrData.slice(12,23) }}
                                 </p>
-                               </div>
+                              </div>
                               <div style="text-align: center; width: 100%;">
                                 <img v-if="column.items[rowIndex] && column.items[rowIndex].scannedBarcodeImg" :src="column.items[rowIndex].scannedBarcodeImg" alt="Scanned Barcode" style="width: 100%; max-width: 100px; height: auto; object-fit: contain;" />
                               </div>
@@ -546,37 +547,47 @@ export default {
           params: { name: selectedBatch.name }
         });
         const parsed = response.data?.data;
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          this.kanbanData = parsed;
-          
-          // Ensure arrays are properly sized to totalRows
-          const targetSize = Number(selectedBatch.data_set) || this.dataSet || 40;
-          this.kanbanData[0].columns.forEach(col => {
-            const currentSize = col.items.length;
-            if (currentSize < targetSize) {
-              // Expand array to targetSize
-              while (col.items.length < targetSize) {
-                col.items.push({});
-              }
+        if (!Array.isArray(parsed)) {
+          console.warn(`Unexpected JSON payload for batch ${selectedBatch.name}:`, parsed);
+          return;
+        }
+
+        this.kanbanData = parsed;
+
+        // Ensure arrays are properly sized to totalRows for each column in each set
+        const targetSize = Number(selectedBatch.data_set) || this.dataSet || 40;
+        this.kanbanData.forEach(set => {
+          if (!Array.isArray(set.columns)) return;
+          set.columns.forEach(column => {
+            if (!Array.isArray(column.items)) {
+              column.items = [];
+            }
+            while (column.items.length < targetSize) {
+              column.items.push({});
             }
           });
-          
-          // Rebuild scannedList from loaded data
-          this.scannedList = [];
-          this.kanbanData.forEach(set => {
-            set.columns.forEach(column => {
-              column.items.forEach(item => {
-                if (item && item.qrData && !this.scannedList.includes(item.qrData)) {
-                  this.scannedList.push(item.qrData);
-                }
-              });
+        });
+
+        // Generate missing QR codes from stored data
+        await this.generateAllQRCodes();
+
+        // Rebuild scannedList from loaded data
+        this.scannedList = [];
+        this.kanbanData.forEach(set => {
+          if (!Array.isArray(set.columns)) return;
+          set.columns.forEach(column => {
+            if (!Array.isArray(column.items)) return;
+            column.items.forEach(item => {
+              if (item && item.qrData && !this.scannedList.includes(item.qrData)) {
+                this.scannedList.push(item.qrData);
+              }
             });
           });
-          
-          // Reset row page to first page
-          this.rowPage = 0;
-          this.$forceUpdate();
-        }
+        });
+
+        // Reset row page to first page
+        this.rowPage = 0;
+        this.$forceUpdate();
       } catch (err) {
         console.error('Failed to load kanbanData from JSON file:', err);
       }
@@ -785,12 +796,13 @@ export default {
           const column = this.currentData.columns[columnIndex];
           if (!column) return -1;
 
-          return column.items.findIndex(item =>
-            item &&
-            typeof item === "object" &&
-            !Array.isArray(item) &&
-            Object.keys(item).length === 0
-          );
+          return column.items.findIndex(item => {
+            if (!item) return true;
+            if (typeof item !== 'object' || Array.isArray(item)) return true;
+            if (!item.qrData || String(item.qrData).trim() === '') return true;
+            // Treat items with no QR data as empty slots.
+            return false;
+          });
         },
         async placeQROnBoard(value) {
           // Extract the column header from the QR code
@@ -979,120 +991,120 @@ export default {
               await this.getKanbanDataFromLocalStorage();
             }
        },
-        async getAllKanbanQA(date) {
-          try {
-            this.isFetchingBatches = true;
-            // Replace with your actual API endpoint and params
-            const response = await api.get('/stationtwo/kanbanqa', {
-              params: { date }
-            });
+        // async getAllKanbanQA(date) {
+        //   try {
+        //     this.isFetchingBatches = true;
+        //     // Replace with your actual API endpoint and params
+        //     const response = await api.get('/stationtwo/kanbanqa', {
+        //       params: { date }
+        //     });
 
-            let kanbanQAData = response.data.map(item => ({
-              ...item,
-              data_set : this.$store.state.user?.data_set || this.dataSet // Use data_set from user state or fallback to local dataSet
-            }));
-            this.batchList = kanbanQAData; // Assuming you want to populate batchList with this data
-            // Initialize temporary data in the JSON file storage for each batch
-            await this.initializeAllBatchesInLocalStorage();
-            if (this.batchList.length > 0) {
-              this.selectedBatchId = this.batchList[0].id;
-              this.loadBatchData()
-            }
-            // Handle response data as needed
-            // Example: this.kanbanQAData = response.data;
-            this.isFetchingBatches = false;
+        //     let kanbanQAData = response.data.map(item => ({
+        //       ...item,
+        //       data_set : this.$store.state.user?.data_set || this.dataSet // Use data_set from user state or fallback to local dataSet
+        //     }));
+        //     this.batchList = kanbanQAData; // Assuming you want to populate batchList with this data
+        //     // Initialize temporary data in the JSON file storage for each batch
+        //     await this.initializeAllBatchesInLocalStorage();
+        //     if (this.batchList.length > 0) {
+        //       this.selectedBatchId = this.batchList[0].id;
+        //       this.loadBatchData()
+        //     }
+        //     // Handle response data as needed
+        //     // Example: this.kanbanQAData = response.data;
+        //     this.isFetchingBatches = false;
 
-          } catch (error) {
-            this.playBeep(true);
-            this.isFetchingBatches = false;
-            this.saveErrorLog('getAllKanbanQA', error);
-          }
-        },
-          triggerManualScan1(rawValue) {
-            let value = String(rawValue || this.manualScanInput || '').trim();
-            if (!value) return;
-            if (rawValue instanceof Event) {
-              value = rawValue.target.value;
-            } else {
-              value = String(rawValue || this.manualScanInput || '').trim();
-            }
-          let scanType = this.detectScanType(value);
+        //   } catch (error) {
+        //     this.playBeep(true);
+        //     this.isFetchingBatches = false;
+        //     this.saveErrorLog('getAllKanbanQA', error);
+        //   }
+        // },
+          // triggerManualScan1(rawValue) {
+          //   let value = String(rawValue || this.manualScanInput || '').trim();
+          //   if (!value) return;
+          //   if (rawValue instanceof Event) {
+          //     value = rawValue.target.value;
+          //   } else {
+          //     value = String(rawValue || this.manualScanInput || '').trim();
+          //   }
+          // let scanType = this.detectScanType(value);
 
-          if (scanType === 'Barcode') {
-            const selectedBatch = this.batchList.find(b => b.id === this.selectedBatchId);
-            api.patch(`/stationtwo/kanbanqa/validate/barcode?value=${encodeURIComponent(value)}&date=${encodeURIComponent(this.selectedDate)}&kanban=${encodeURIComponent(selectedBatch.name)}`)
-              .then(() => {
-                this.loadBatchData()
-                 this.playBeep(false);
-                Swal.fire({
-                  icon: 'success',
-                  title: 'Validated',
-                  text: `KanbanQA row validated!`,
-                  timer: 4000,
-                  showConfirmButton: false
-                });
-              })
-              .catch(err => {
-                 this.playBeep(true);
-                Swal.fire({
-                  icon: 'error',
-                  title: 'Validation Failed',
-                  text: err?.response?.data?.error || 'API error',
-                  allowEnterKey: true,
-                  showConfirmButton: false
-                });
-              });
+          // if (scanType === 'Barcode') {
+          //   const selectedBatch = this.batchList.find(b => b.id === this.selectedBatchId);
+          //   api.patch(`/stationtwo/kanbanqa/validate/barcode?value=${encodeURIComponent(value)}&date=${encodeURIComponent(this.selectedDate)}&kanban=${encodeURIComponent(selectedBatch.name)}`)
+          //     .then(() => {
+          //       this.loadBatchData()
+          //        this.playBeep(false);
+          //       Swal.fire({
+          //         icon: 'success',
+          //         title: 'Validated',
+          //         text: `KanbanQA row validated!`,
+          //         timer: 4000,
+          //         showConfirmButton: false
+          //       });
+          //     })
+          //     .catch(err => {
+          //        this.playBeep(true);
+          //       Swal.fire({
+          //         icon: 'error',
+          //         title: 'Validation Failed',
+          //         text: err?.response?.data?.error || 'API error',
+          //         allowEnterKey: true,
+          //         showConfirmButton: false
+          //       });
+          //     });
 
-          }else if (scanType === 'QR') {
-            if (this.selectedBatchId) {
-              const selectedBatch = this.batchList.find(b => b.id === this.selectedBatchId);
-              if (selectedBatch) {
-                  let batchValue = Object.assign({},{kanban : selectedBatch.name.split(' ')[0] , date : selectedBatch.name.split(' ').find(p => /^\d{8}$/.test(p)) || null  }  );
+          // }else if (scanType === 'QR') {
+          //   if (this.selectedBatchId) {
+          //     const selectedBatch = this.batchList.find(b => b.id === this.selectedBatchId);
+          //     if (selectedBatch) {
+          //         let batchValue = Object.assign({},{kanban : selectedBatch.name.split(' ')[0] , date : selectedBatch.name.split(' ').find(p => /^\d{8}$/.test(p)) || null  }  );
 
-                    let kanban = value.trim().split(/\s+/)[0];
+          //           let kanban = value.trim().split(/\s+/)[0];
 
-                    // date = 8-digit number
-                    let date = value.match(/\d{8}/)?.[0] || null;
-                    let finalTrimmedValue = Object.assign({},{kanban , date});
+          //           // date = 8-digit number
+          //           let date = value.match(/\d{8}/)?.[0] || null;
+          //           let finalTrimmedValue = Object.assign({},{kanban , date});
 
-                  if(batchValue.date != finalTrimmedValue.date || batchValue.kanban != finalTrimmedValue.kanban){
-                     this.playBeep(true);
-                    Swal.fire({
-                      icon: 'error',
-                      title: 'Model Mismatch',
-                      html: `QR code does not match selected Model "<strong>${selectedBatch.name}</strong>".<br><br>Scanned: "<strong>${finalTrimmedValue.kanban}</strong>"`,
-                      allowEnterKey: true,
-                      showConfirmButton: false
-                    });
-                    return;
-                  }
-              }
-            }
-            api.patch(`/stationtwo/kanbanqa/validate/qr?value=${encodeURIComponent(value)}&date=${encodeURIComponent(this.selectedDate)})}`)
-              .then(() => {
-                this.loadBatchData()
-                this.playBeep(false);
-                Swal.fire({
-                  icon: 'success',
-                  title: 'Validated',
-                  text: `KanbanQA row validated!`,
-                  timer: 4000,
-                  showConfirmButton: false
-                });
-              })
-              .catch(err => {
-                this.playBeep(true);
-                Swal.fire({
-                  icon: 'error',
-                  title: 'Validation Failed',
-                  text: err?.response?.data?.error || 'API error',
-                  allowEnterKey: true,
-                  showConfirmButton: false
-                });
-              });
-          }
-            this.manualScanInput = '';
-          },
+          //         if(batchValue.date != finalTrimmedValue.date || batchValue.kanban != finalTrimmedValue.kanban){
+          //            this.playBeep(true);
+          //           Swal.fire({
+          //             icon: 'error',
+          //             title: 'Model Mismatch',
+          //             html: `QR code does not match selected Model "<strong>${selectedBatch.name}</strong>".<br><br>Scanned: "<strong>${finalTrimmedValue.kanban}</strong>"`,
+          //             allowEnterKey: true,
+          //             showConfirmButton: false
+          //           });
+          //           return;
+          //         }
+          //     }
+          //   }
+          //   api.patch(`/stationtwo/kanbanqa/validate/qr?value=${encodeURIComponent(value)}&date=${encodeURIComponent(this.selectedDate)})}`)
+          //     .then(() => {
+          //       this.loadBatchData()
+          //       this.playBeep(false);
+          //       Swal.fire({
+          //         icon: 'success',
+          //         title: 'Validated',
+          //         text: `KanbanQA row validated!`,
+          //         timer: 4000,
+          //         showConfirmButton: false
+          //       });
+          //     })
+          //     .catch(err => {
+          //       this.playBeep(true);
+          //       Swal.fire({
+          //         icon: 'error',
+          //         title: 'Validation Failed',
+          //         text: err?.response?.data?.error || 'API error',
+          //         allowEnterKey: true,
+          //         showConfirmButton: false
+          //       });
+          //     });
+          // }
+          //   this.manualScanInput = '';
+          // },
       async printPage() {
           const { print } = await import('../utils/StationTwoPrint');
           // Gather all items from all columns in the current set
